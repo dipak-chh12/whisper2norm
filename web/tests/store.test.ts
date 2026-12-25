@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@gradio/client";
-import { HF_SPACE_ID, useW2nStore } from "@/store/useW2nStore";
+import { useW2nStore } from "@/store/useW2nStore";
 
-function makeMinimalWavBytes(durationSec = 0.5, sr = 24000): ArrayBuffer {
+function makeMinimalWavBuffer(durationSec = 0.5, sr = 24000): ArrayBuffer {
   const numSamples = Math.floor(sr * durationSec);
   const dataSize = numSamples * 2;
   const buf = new ArrayBuffer(44 + dataSize);
@@ -60,31 +59,26 @@ describe("useW2nStore", () => {
     expect(state.error).toMatch(/15 seconds/i);
   });
 
-  it("connects to HF Space via @gradio/client, saves output, and revokes on removal", async () => {
+  it("posts to /api/convert, saves output, and revokes on removal", async () => {
     const wFile = new File([new Uint8Array([1, 2])], "whisper.wav", { type: "audio/wav" });
     useW2nStore.getState().setWhisperFile(wFile, 1.2);
-
-    const predictMock = vi.fn().mockResolvedValue({
-      data: [{ url: "https://dip999999-whisper2norm.hf.space/file=out.wav" }],
-    });
-    const connectSpy = vi.spyOn(Client, "connect").mockResolvedValue({
-      predict: predictMock,
-    } as unknown as Client);
 
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(makeMinimalWavBytes(1.25, 24000), {
+        new Response(makeMinimalWavBuffer(1.25, 24000), {
           status: 200,
-          headers: { "Content-Type": "audio/wav" },
+          headers: {
+            "Content-Type": "audio/wav",
+            "X-Inference-Ms": "410",
+            "X-Duration-Sec": "1.25",
+            "X-Sample-Rate": "24000",
+          },
         })
       )
     );
 
     await useW2nStore.getState().convertAudio();
-
-    expect(connectSpy).toHaveBeenCalledWith(HF_SPACE_ID);
-    expect(predictMock).toHaveBeenCalledWith("/convert", { audio: wFile });
 
     const state = useW2nStore.getState();
     expect(state.conversionStatus).toBe("done");
@@ -93,6 +87,7 @@ describe("useW2nStore", () => {
     expect(state.history.length).toBe(1);
     expect(state.currentResult?.sampleRate).toBe(24000);
     expect(state.currentResult?.durationSec).toBeCloseTo(1.25, 2);
+    expect(state.currentResult?.inferenceMs).toBe(410);
     expect(createSpy).toHaveBeenCalled();
 
     const entryId = state.history[0].id;
@@ -106,11 +101,19 @@ describe("useW2nStore", () => {
     expect(useW2nStore.getState().currentResult).toBeNull();
   });
 
-  it("sets conversionStatus='error' with string message when Space fails", async () => {
+  it("sets conversionStatus='error' with string message when API returns error", async () => {
     const wFile = new File([new Uint8Array([1])], "whisper.wav", { type: "audio/wav" });
     useW2nStore.getState().setWhisperFile(wFile, 1.0);
 
-    vi.spyOn(Client, "connect").mockRejectedValue(new Error("Space is sleeping"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "Space is sleeping" }), {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    );
 
     await useW2nStore.getState().convertAudio();
     const state = useW2nStore.getState();

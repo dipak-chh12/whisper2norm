@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { Client } from "@gradio/client";
 
 export const HF_SPACE_ID =
   process.env.NEXT_PUBLIC_HF_SPACE_ID?.trim() || "dip999999/whisper2norm";
@@ -114,19 +113,6 @@ function parseWavHeader(bytes: Uint8Array): {
   return { sampleRate, durationSec: 0 };
 }
 
-function extractGradioAudioUrl(data: unknown): string | null {
-  const first = Array.isArray(data) ? data[0] : data;
-  if (typeof first === "string" && first.trim()) return first;
-  if (first && typeof first === "object") {
-    const rec = first as { url?: unknown; path?: unknown };
-    if (typeof rec.url === "string" && rec.url.trim()) return rec.url;
-    if (typeof rec.path === "string" && rec.path.trim()) {
-      return `https://${HF_SPACE_ID.replace("/", "-")}.hf.space/gradio_api/file=${rec.path}`;
-    }
-  }
-  return null;
-}
-
 export const useW2nStore = create<W2nState>((set, get) => ({
   whisperFile: null,
   whisperUrl: null,
@@ -225,32 +211,48 @@ export const useW2nStore = create<W2nState>((set, get) => ({
       error: null,
     });
 
-    try {
-      const client = await Client.connect(HF_SPACE_ID);
-      set({ conversionStatus: "queued+converting" });
+    const formData = new FormData();
+    formData.append("whisper", whisperFile, whisperFile.name);
 
-      const result = await client.predict("/convert", {
-        audio: whisperFile,
+    try {
+      set({ conversionStatus: "queued+converting" });
+      const res = await fetch("/api/convert", {
+        method: "POST",
+        body: formData,
       });
 
-      const audioUrl = extractGradioAudioUrl(result?.data);
-      if (!audioUrl) {
-        throw new Error("Space returned no converted audio output.");
+      if (!res.ok) {
+        let message = `Conversion failed (${res.status})`;
+        try {
+          const data = (await res.json()) as { error?: unknown; detail?: unknown };
+          message = normalizeErrorText(data.error ?? data.detail ?? message);
+        } catch {
+          // Keep status fallback
+        }
+        set({
+          conversionStatus: "error",
+          isConverting: false,
+          error: message,
+        });
+        return;
       }
 
-      const audioRes = await fetch(audioUrl);
-      if (!audioRes.ok) {
-        throw new Error(`Failed to fetch converted audio (${audioRes.status}).`);
-      }
-
-      const outBuf = await audioRes.arrayBuffer();
+      const outBuf = await res.arrayBuffer();
       const outBytes = new Uint8Array(outBuf);
-      const { sampleRate, durationSec: wavDuration } = parseWavHeader(outBytes);
+      const { sampleRate: headerSr, durationSec: wavDuration } =
+        parseWavHeader(outBytes);
       const wavBlob = new Blob([outBytes], { type: "audio/wav" });
       const outputUrl = URL.createObjectURL(wavBlob);
       const historyWhisperUrl = URL.createObjectURL(whisperFile);
-      const inferenceMs = Date.now() - startedAt;
-      const durationSec = wavDuration > 0 ? wavDuration : whisperDurationSec ?? 0;
+
+      const inferenceMs =
+        Number(res.headers.get("X-Inference-Ms")) || Date.now() - startedAt;
+      const durationSec =
+        Number(res.headers.get("X-Duration-Sec")) ||
+        wavDuration ||
+        whisperDurationSec ||
+        0;
+      const sampleRate = Number(res.headers.get("X-Sample-Rate")) || headerSr;
 
       const entry: ConversionEntry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -263,9 +265,9 @@ export const useW2nStore = create<W2nState>((set, get) => ({
         whisperUrl: historyWhisperUrl,
         whisperDurationSec,
         outputUrl,
-        inferenceMs,
-        durationSec,
-        sampleRate,
+        inferenceMs: Number.isFinite(inferenceMs) ? inferenceMs : 0,
+        durationSec: Number.isFinite(durationSec) ? durationSec : 0,
+        sampleRate: Number.isFinite(sampleRate) ? sampleRate : 24000,
         params: { ...params },
         gradcam: null,
       };
