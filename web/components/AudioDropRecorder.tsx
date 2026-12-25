@@ -81,6 +81,154 @@ async function probeAudioDuration(file: File): Promise<number | null> {
   }
 }
 
+async function detectAudioFormat(
+  blob: Blob,
+  fallbackMime: string
+): Promise<{ ext: string; mime: string }> {
+  try {
+    const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    if (
+      head.length >= 12 &&
+      head[0] === 0x52 &&
+      head[1] === 0x49 &&
+      head[2] === 0x46 &&
+      head[3] === 0x46
+    ) {
+      return { ext: "wav", mime: "audio/wav" };
+    }
+    if (
+      head.length >= 8 &&
+      head[4] === 0x66 &&
+      head[5] === 0x74 &&
+      head[6] === 0x79 &&
+      head[7] === 0x70
+    ) {
+      return { ext: "m4a", mime: "audio/mp4" };
+    }
+    if (
+      head.length >= 4 &&
+      head[0] === 0x1a &&
+      head[1] === 0x45 &&
+      head[2] === 0xdf &&
+      head[3] === 0xa3
+    ) {
+      return { ext: "webm", mime: "audio/webm" };
+    }
+    if (
+      head.length >= 4 &&
+      head[0] === 0x4f &&
+      head[1] === 0x67 &&
+      head[2] === 0x67 &&
+      head[3] === 0x53
+    ) {
+      return { ext: "ogg", mime: "audio/ogg" };
+    }
+  } catch {
+    // Fall through to MIME check
+  }
+
+  const m = fallbackMime.toLowerCase();
+  if (m.includes("mp4") || m.includes("m4a") || m.includes("aac")) {
+    return { ext: "m4a", mime: "audio/mp4" };
+  }
+  if (m.includes("ogg")) return { ext: "ogg", mime: "audio/ogg" };
+  if (m.includes("wav")) return { ext: "wav", mime: "audio/wav" };
+  return { ext: "webm", mime: "audio/webm" };
+}
+
+function encodeMonoWav16k(
+  channels: Float32Array[],
+  origSampleRate: number
+): Blob {
+  const targetSr = 16000;
+  const srcLen = channels[0]?.length ?? 0;
+  const numChannels = channels.length;
+
+  const mono = new Float32Array(srcLen);
+  for (let c = 0; c < numChannels; c++) {
+    const ch = channels[c];
+    for (let i = 0; i < srcLen; i++) {
+      mono[i] += ch[i] / numChannels;
+    }
+  }
+
+  let resampled: Float32Array;
+  if (origSampleRate === targetSr || srcLen === 0) {
+    resampled = mono;
+  } else {
+    const outLen = Math.max(1, Math.round((srcLen * targetSr) / origSampleRate));
+    resampled = new Float32Array(outLen);
+    const ratio = (srcLen - 1) / Math.max(1, outLen - 1);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const a = mono[idx] ?? 0;
+      const b = mono[Math.min(srcLen - 1, idx + 1)] ?? a;
+      resampled[i] = a + frac * (b - a);
+    }
+  }
+
+  const dataBytes = resampled.length * 2;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buf);
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, targetSr, true);
+  view.setUint32(28, targetSr * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataBytes, true);
+
+  let offset = 44;
+  for (let i = 0; i < resampled.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, resampled[i]));
+    view.setInt16(
+      offset,
+      clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff,
+      true
+    );
+    offset += 2;
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+async function transcodeBlobToWav(
+  blob: Blob
+): Promise<{ blob: Blob; durationSec: number } | null> {
+  if (typeof window === "undefined") return null;
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!Ctx) return null;
+
+  const ctx = new Ctx();
+  try {
+    const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const channels: Float32Array[] = [];
+    for (let c = 0; c < decoded.numberOfChannels; c++) {
+      channels.push(decoded.getChannelData(c));
+    }
+    const wavBlob = encodeMonoWav16k(channels, decoded.sampleRate);
+    return { blob: wavBlob, durationSec: decoded.duration };
+  } catch {
+    return null;
+  } finally {
+    void ctx.close().catch(() => {});
+  }
+}
+
 export function AudioDropRecorder({
   kind,
   title,
@@ -230,21 +378,16 @@ export function AudioDropRecorder({
         streamRef.current = null;
         setIsRecording(false);
 
-        const mime = recorder.mimeType || chosenMime || "audio/webm";
-        const ext = mime.includes("mp4")
-          ? "m4a"
-          : mime.includes("ogg")
-          ? "ogg"
-          : mime.includes("wav")
-          ? "wav"
-          : "webm";
-
-        const blob = new Blob(chunksRef.current, { type: mime });
-        if (blob.size === 0) {
+        const chunkMime = chunksRef.current.find((c) => c.type)?.type || "";
+        const rawMime = recorder.mimeType || chunkMime || chosenMime || "";
+        const rawBlob = new Blob(chunksRef.current, {
+          type: rawMime || "application/octet-stream",
+        });
+        if (rawBlob.size === 0) {
           setLocalError("Recording produced empty audio. Please try again.");
           return;
         }
-        if (blob.size > MAX_FILE_BYTES) {
+        if (rawBlob.size > MAX_FILE_BYTES) {
           setLocalError("Recording exceeded the 15 MB limit.");
           return;
         }
@@ -253,12 +396,28 @@ export function AudioDropRecorder({
           .toISOString()
           .replace(/[:.]/g, "-")
           .slice(11, 19);
-        const recFile = new File(
-          [blob],
-          `${kind}-mic-${stamp}.${ext}`,
-          { type: mime }
-        );
-        const probedDur = await probeAudioDuration(recFile);
+
+        // Convert browser recordings (iOS Safari MP4/AAC, WebM, etc.) into a clean 16 kHz mono WAV
+        const transcoded = await transcodeBlobToWav(rawBlob);
+        let recFile: File;
+        let knownDuration: number | null = null;
+
+        if (transcoded) {
+          recFile = new File([transcoded.blob], `${kind}-mic-${stamp}.wav`, {
+            type: "audio/wav",
+          });
+          knownDuration = transcoded.durationSec;
+        } else {
+          const detected = await detectAudioFormat(rawBlob, rawMime);
+          const typedBlob = new Blob([rawBlob], { type: detected.mime });
+          recFile = new File(
+            [typedBlob],
+            `${kind}-mic-${stamp}.${detected.ext}`,
+            { type: detected.mime }
+          );
+        }
+
+        const probedDur = knownDuration ?? (await probeAudioDuration(recFile));
         const finalDur = probedDur ?? elapsedSec;
         if (finalDur > MAX_DURATION_SEC + 0.25) {
           setLocalError(
@@ -269,7 +428,7 @@ export function AudioDropRecorder({
         onFileSelect(recFile, Math.min(finalDur, MAX_DURATION_SEC));
       };
 
-      recorder.start(200);
+      recorder.start();
     } catch (err) {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());

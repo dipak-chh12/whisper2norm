@@ -1,5 +1,7 @@
 import math
 import os
+import shutil
+import subprocess
 import tempfile
 from typing import Any
 
@@ -65,15 +67,57 @@ def _stat_on_device(val: Any, device: torch.device) -> torch.Tensor | float:
 
 
 def _load_and_validate_audio(audio_path: str) -> np.ndarray:
+    wav: np.ndarray
+    sr: int
     try:
         wav, sr = sf.read(audio_path, dtype="float32")
         if wav.ndim > 1:
             wav = wav.mean(axis=1)
     except Exception:
-        wav, sr = librosa.load(audio_path, sr=None, mono=False)
-        if wav.ndim > 1:
-            wav = wav.mean(axis=0)
-        wav = wav.astype(np.float32)
+        if shutil.which("ffmpeg") is not None:
+            tmp_fd, tmp_wav = tempfile.mkstemp(suffix=".wav")
+            os.close(tmp_fd)
+            try:
+                proc = subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        audio_path,
+                        "-ac",
+                        "1",
+                        "-ar",
+                        str(WHISPER_SR),
+                        "-f",
+                        "wav",
+                        tmp_wav,
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                if proc.returncode == 0:
+                    wav, sr = sf.read(tmp_wav, dtype="float32")
+                    if wav.ndim > 1:
+                        wav = wav.mean(axis=1)
+                else:
+                    wav, sr = librosa.load(audio_path, sr=None, mono=False)
+                    if wav.ndim > 1:
+                        wav = wav.mean(axis=0)
+                    wav = wav.astype(np.float32)
+            finally:
+                if os.path.exists(tmp_wav):
+                    try:
+                        os.unlink(tmp_wav)
+                    except OSError:
+                        pass
+        else:
+            wav, sr = librosa.load(audio_path, sr=None, mono=False)
+            if wav.ndim > 1:
+                wav = wav.mean(axis=0)
+            wav = wav.astype(np.float32)
 
     wav = np.nan_to_num(wav, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
     dur_sec = len(wav) / float(sr) if sr > 0 else 0.0
