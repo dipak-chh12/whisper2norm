@@ -98,7 +98,7 @@ def _load_and_validate_audio(audio_path: str) -> np.ndarray:
     return np.clip(wav, -1.0, 1.0).astype(np.float32)
 
 
-@spaces.GPU(duration=60)
+@spaces.GPU(duration=20)
 def convert(
     audio: str | None,
     w_wh: float = 1.5,
