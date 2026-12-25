@@ -1,2 +1,2 @@
-web/components/** linguist-detectable=false
-web/tests/** linguist-detectable=false
+web/components/** linguist-vendored
+web/tests/** linguist-vendored
