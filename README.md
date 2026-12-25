@@ -10,8 +10,9 @@ Convert whispered English speech (`16 kHz`) into natural voiced speech (`24 kHz`
 
 ```mermaid
 flowchart LR
-    U["Web Studio (Vercel / Next.js)"] -->|"@gradio/client · /convert (<= 15s)"| G["HF Space (Gradio · ZeroGPU)"]
-    U -->|"Static Showcase & Metrics"| S["A/B Samples & Training Curve"]
+    U["Web Studio (Next.js on Vercel)"] -->|"POST /api/convert (<= 15s)"| P["Vercel Proxy (HF_TOKEN)"]
+    P -->|"@gradio/client · /convert"| G["HF Space (Gradio · ZeroGPU)"]
+    U -->|"Training Curves"| M["Metrics Panel (metrics.csv)"]
     subgraph Space["Gradio ZeroGPU Inference Pipeline"]
         A["Whisper Input (16 kHz)"] --> B["200 Hz Butterworth HPF + Peak Norm"]
         B --> C["Frozen Whisper Base Encoder (512-d)"]
