@@ -1,0 +1,28 @@
+# Model weights & Kaggle outputs
+*.pt
+*.ckpt
+result/
+results/
+vctk_w2n_ckpts/
+
+# Environment files
+.env*
+!.env.example
+!web/.env.example
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.vercel/
+web/.vercel/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# macOS
+.DS_Store
