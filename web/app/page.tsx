@@ -4,15 +4,13 @@ import React, { useState } from "react";
 import { AudioDropRecorder } from "@/components/AudioDropRecorder";
 import { ControlBar } from "@/components/ControlBar";
 import { ResultComparison } from "@/components/ResultComparison";
-import { SamplesShowcase } from "@/components/SamplesShowcase";
 import { MetricsPanel } from "@/components/MetricsPanel";
 import { useW2nStore } from "@/store/useW2nStore";
 
-type TabId = "studio" | "samples" | "metrics";
+type TabId = "studio" | "metrics";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "studio", label: "Studio" },
-  { id: "samples", label: "A/B Samples" },
   { id: "metrics", label: "Metrics" },
 ];
 
@@ -92,8 +90,6 @@ export default function HomePage() {
             <ResultComparison />
           </div>
         )}
-
-        {activeTab === "samples" && <SamplesShowcase />}
 
         {activeTab === "metrics" && <MetricsPanel />}
       </main>

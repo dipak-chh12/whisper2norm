@@ -39,20 +39,20 @@ flowchart LR
 
 ## Sample Input / Output Clips
 
-Pre-generated validation clips from unseen VCTK speakers are bundled in [`web/public/samples/`](web/public/samples):
+Validation clips from unseen VCTK speakers (`p345` LPC, `p347` Glottal, `p351` Parselmouth) are stored locally in `vctk_w2n_ckpts/results/samples/`:
 
 | Speaker | Synthesis Method | Whisper Input (`16 kHz`) | Ground Truth (`24 kHz`) | Best Checkpoint Output (`24 kHz`) |
 | --- | --- | --- | --- | --- |
-| `p345` | LPC | [`p345_p345_017_lpc_0_whisper.wav`](web/public/samples/p345_p345_017_lpc_0_whisper.wav) | [`p345_p345_017_lpc_1_clean.wav`](web/public/samples/p345_p345_017_lpc_1_clean.wav) | [`p345_p345_017_lpc_best_ep26.wav`](web/public/samples/p345_p345_017_lpc_best_ep26.wav) |
-| `p347` | Glottal | [`p347_p347_002_glottal_0_whisper.wav`](web/public/samples/p347_p347_002_glottal_0_whisper.wav) | [`p347_p347_002_glottal_1_clean.wav`](web/public/samples/p347_p347_002_glottal_1_clean.wav) | [`p347_p347_002_glottal_best_ep26.wav`](web/public/samples/p347_p347_002_glottal_best_ep26.wav) |
-| `p351` | Parselmouth | [`p351_p351_001_parselmouth_0_whisper.wav`](web/public/samples/p351_p351_001_parselmouth_0_whisper.wav) | [`p351_p351_001_parselmouth_1_clean.wav`](web/public/samples/p351_p351_001_parselmouth_1_clean.wav) | [`p351_p351_001_parselmouth_best_ep26.wav`](web/public/samples/p351_p351_001_parselmouth_best_ep26.wav) |
+| `p345` | LPC | `p345_p345_017_lpc_0_whisper.wav` | `p345_p345_017_lpc_1_clean.wav` | `p345_p345_017_lpc_best_ep26.wav` |
+| `p347` | Glottal | `p347_p347_002_glottal_0_whisper.wav` | `p347_p347_002_glottal_1_clean.wav` | `p347_p347_002_glottal_best_ep26.wav` |
+| `p351` | Parselmouth | `p351_p351_001_parselmouth_0_whisper.wav` | `p351_p351_001_parselmouth_1_clean.wav` | `p351_p351_001_parselmouth_best_ep26.wav` |
 
 ## Repository Structure
 
 - `training/` — `FlowUNet` model definition, feature extraction, DDP training, and sample evaluation scripts
 - `space/` — Gradio ZeroGPU inference Space (`app.py`, `requirements.txt`, `packages.txt`, `README.md`)
 - `backend/` — Local FastAPI inference server + `pytest` suite
-- `web/` — Next.js App Router frontend (Studio with `@gradio/client`, interactive waveforms, A/B Samples, Metrics, Vitest tests)
+- `web/` — Next.js App Router frontend (Studio with `@gradio/client`, interactive waveforms, Metrics, Vitest tests)
 
 ## Local Run Instructions
 
