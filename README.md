@@ -8,6 +8,8 @@ Convert whispered English speech (`16 kHz`) into natural voiced speech (`24 kHz`
 
 ## Architecture
 
+![whisper2normal architecture](docs/architecture.jpg)
+
 ```mermaid
 flowchart LR
     U["Web Studio (Next.js on Vercel)"] -->|"POST /api/convert (<= 15s)"| P["Vercel Proxy (HF_TOKEN)"]
