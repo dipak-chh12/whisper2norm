@@ -2,7 +2,7 @@
 
 Convert whispered English speech (`16 kHz`) into natural voiced speech (`24 kHz`) using Optimal-Transport Conditional Flow Matching (`FlowUNet`).
 
-- **Live Demo (Vercel):** https://whisper2normal.vercel.app
+- **Live Demo:** https://whisper2norm.dipxml.in (Vercel alias: https://whisper2normal.vercel.app)
 - **Inference API (Hugging Face Space · ZeroGPU):** https://huggingface.co/spaces/dip999999/whisper2norm
 - **Model Weights (Hugging Face):** https://huggingface.co/dip999999/whisper2normal
 
